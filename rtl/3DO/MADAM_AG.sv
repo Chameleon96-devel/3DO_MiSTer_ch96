@@ -410,7 +410,14 @@ module MADAM_AG
 	wire         AG_REF =  (BUS_STATE_FF == REF_INIT1 || BUS_STATE_FF == REF_WRITE0 || BUS_STATE_FF == REF_WRITE1 || BUS_STATE_FF == REF_WRITE2 || BUS_STATE_FF == REF_WRITE3);
 	wire         AG_DRAM0_SEL = ((AOUT >= (24'h000000>>2) && AOUT <= (DRAM0_END>>2)) || AG_REF) && |MEM_SIZE[4:3] && DRAM_EN;
 	wire         AG_DRAM1_SEL = ((AOUT >= (DRAM1_START>>2) && AOUT <= (DRAM1_END>>2)) || AG_REF) && |MEM_SIZE[6:5] && DRAM_EN;
-	wire         AG_VRAM_SEL  = (AOUT >= (VRAM_START>>2) && AOUT <= (VRAM_END>>2));
+	// VRAM occupies a MiB-aligned page. Retain the inclusive final
+	// word of the original comparison and its 24-bit wrap behavior.
+	function automatic in_vram(input [23:2] addr);
+		in_vram = VRAM_END[23:20] != 0 &&
+		          (addr[23:20] == VRAM_START[23:20] ||
+		           (addr[23:20] == VRAM_END[23:20] && ~|addr[19:2]));
+	endfunction
+	wire         AG_VRAM_SEL = in_vram(AOUT);
 	
 	wire         CFB_START = (BUS_STATE_FF == CFB_INIT1);
 	wire         CFB_ACCESS = (BUS_STATE_FF == CFB_INIT1 ||
@@ -421,7 +428,7 @@ module MADAM_AG
 	wire [ 1: 0] CFB_OE = {2{BUS_STATE_FF == CFB_READ0 || BUS_STATE_FF == CFB_READ1}}&CFB_CAS;
 	wire         CFB_DRAM0_SEL = SE_RAS_B || SE_WRITE_B ? (SE_ADDR_B[23:2] >= (24'h000000>>2) && SE_ADDR_B[23:2] <= (DRAM0_END>>2)) : (SE_ADDR_A[23:2] >= (24'h000000>>2) && SE_ADDR_A[23:2] <= (DRAM0_END>>2));
 	wire         CFB_DRAM1_SEL = SE_RAS_B || SE_WRITE_B ? (SE_ADDR_B[23:2] >= (DRAM1_START>>2) && SE_ADDR_B[23:2] <= (DRAM1_END>>2)) : (SE_ADDR_A[23:2] >= (DRAM1_START>>2) && SE_ADDR_A[23:2] <= (DRAM1_END>>2));
-	wire         CFB_VRAM_SEL  = SE_RAS_B || SE_WRITE_B ? (SE_ADDR_B[23:2] >= (VRAM_START>>2) && SE_ADDR_B[23:2] <= (VRAM_END>>2)) : (SE_ADDR_A[23:2] >= (VRAM_START>>2) && SE_ADDR_A[23:2] <= (VRAM_END>>2));
+	wire         CFB_VRAM_SEL  = SE_RAS_B || SE_WRITE_B ? in_vram(SE_ADDR_B[23:2]) : in_vram(SE_ADDR_A[23:2]);
 	
 	wire         PREV_TRANS = (BUS_STATE_FF == CLUT_TRANSFER0 || BUS_STATE_FF == CLUT_TRANSFER1 || 
 	                           BUS_STATE_FF == VID_PREV0 || BUS_STATE_FF == VID_PREV1);

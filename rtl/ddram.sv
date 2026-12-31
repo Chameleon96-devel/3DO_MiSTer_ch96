@@ -1,4 +1,4 @@
-module ddram #(parameter [31:0] BASE = 32'h3000_0000)
+module ddram #(parameter [31:0] BASE = 32'h3000_0000, parameter EARLY_BUSY = 1'b0)
 (
 	output         DDRAM_CLK,
 	input          DDRAM_BUSY,
@@ -136,10 +136,15 @@ module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 		.Q(vram_fw_data)
 	);
 	
+	bit old_lras, old_lrd, old_lwe, old_rras, old_rrd, old_rwe;
+	wire start_lrd = lrd && !old_lrd && lras && old_lras;
+	wire start_lwe = |lwe && !old_lwe && lras && old_lras;
+	wire start_rrd = rrd && !old_rrd && rras && old_rras;
+	wire start_rwe = |rwe && !old_rwe && rras && old_rras;
+
 	always @(posedge clk) begin
 		bit old_io_rd, old_io_we,old_nvram_rd,old_nvram_wr;
 		bit old_blrd, old_blwr, old_brrd, old_brwr;
-		bit old_lras, old_lrd, old_lwe, old_rras, old_rrd, old_rwe;
 		bit old_rst;
 		bit read_lpend,read_rpend;
 		bit write_lprepend,write_rprepend;
@@ -182,7 +187,7 @@ module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 		
 		if (rst) begin
 			read_lbusy <= 0;
-		end else if (lrd && !old_lrd && lras && old_lras) begin
+		end else if (start_lrd) begin
 			read_laddr <= laddr;
 			if (read_laddr[19:7] != laddr[19:7]) begin
 				read_lbusy <= 1;
@@ -190,7 +195,7 @@ module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 		end
 		if (rst) begin
 			read_rbusy <= 0;
-		end else if (rrd && !old_rrd && rras && old_rras) begin
+		end else if (start_rrd) begin
 			read_raddr <= raddr;
 			if (read_raddr[19:7] != raddr[19:7]) begin
 				read_rbusy <= 1;
@@ -200,7 +205,7 @@ module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 		if (rst) begin
 //			write_lprepend <= 0;
 			write_lbusy <= 0;
-		end else if (|lwe && !old_lwe && lras && old_lras) begin
+		end else if (start_lwe) begin
 //			write_lprepend <= 1;
 			write_lbusy <= |state | DDRAM_BUSY;
 //		end
@@ -222,7 +227,7 @@ module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 		if (rst) begin
 //			write_rprepend <= 0;
 			write_rbusy <= 0;
-		end else if (|rwe && !old_rwe && rras && old_rras) begin
+		end else if (start_rwe) begin
 //			write_rprepend <= 1;
 			write_rbusy <= |state | DDRAM_BUSY;
 //		end
@@ -581,7 +586,13 @@ module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 	
 	
 	assign bout = dout;
-	assign busy = write_lbusy | write_rbusy | read_lbusy | read_rbusy;
+	// With the extra input register, CE_F may sample busy on the
+	// admission edge itself. Keep VRAM cache hits at full speed.
+	wire early_wait = (start_lrd && read_laddr[19:7] != laddr[19:7]) ||
+	                  (start_rrd && read_raddr[19:7] != raddr[19:7]) ||
+	                  ((start_lwe || start_rwe) && (|state || DDRAM_BUSY));
+	assign busy = write_lbusy | write_rbusy | read_lbusy | read_rbusy |
+	              (EARLY_BUSY && !rst && early_wait);
 	assign bbusy = burst_read_lbusy | burst_read_rbusy | burst_write_lbusy | burst_write_rbusy;
 	
 	assign io_dout = io_rbuf;

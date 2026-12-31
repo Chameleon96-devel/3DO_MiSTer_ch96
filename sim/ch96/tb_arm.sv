@@ -67,6 +67,13 @@ module tb_arm;
         .be(~{lwe_n,rwe_n}),.din(do_ff),.dout(di),.busy(busy),.online(online),
         .clk_ram(clk_ram),.calibrated(calibrated),.ps_addr(ps_addr),.ps_mask(ps_mask),
         .ps_data(ps_data),.rd(rd),.we(we),.ready(ready),.q(q));
+    // Compare the staged operand with the combinational ARM6 inputs
+    // whenever the ALU actually uses the barrel shifter.
+    always @(posedge clk) if (online && ph1 && cpu.DECI.DPCTL.ALULTCH &&
+                             cpu.DECI.DPCTL.MCTL != ARM6_PKG::MUL_EXE)
+        if ({cpu.shift_data_q,cpu.shift_amount_q,cpu.shift_type_q} !==
+            {cpu.SHIFT_A,cpu.SHIFT_SA,cpu.SHIFT_TYPE}) $fatal(1,"stale shift operands");
+
     reg [31:0] memory[0:4095];
     integer delay_count=0, writes=0, reads=0;
     always @(posedge clk_ram) begin

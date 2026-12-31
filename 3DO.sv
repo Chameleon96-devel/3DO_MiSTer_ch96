@@ -1040,15 +1040,36 @@ module emu
 		            (`USE_BRAM_BLOCKS_FOR_VRAM && a[19:17] == BRAM2_OFFS[3:1]) ||
 		            (a[19:16] == BRAM1_OFFS && a[15:14] != 2'b11) || &a[19:14]);
 	endfunction
-	wire ddr_luse = use_ddr(LA[19:2]);
-	wire ddr_ruse = use_ddr(RA[19:2]);
-	
+`ifdef MISTER_CHAMELEON96
+	// Capture MADAM's two halfwords together before the DDR cache tag
+	// checks. The serial transfers already run on clk_mem.
+	reg [19:2] ddr_la, ddr_ra;
+	reg [31:0] ddr_data;
+	reg [1:0] ddr_ras = 0, ddr_oe = 0;
+	reg [3:0] ddr_we = 0;
+	always @(posedge clk_mem) begin
+		ddr_la <= LA[19:2];
+		ddr_ra <= RA[19:2];
+		ddr_data <= RAM_DO;
+		ddr_ras <= ~{LRAS0_N,RRAS0_N};
+		ddr_oe <= ~{LOE_N,ROE_N};
+		ddr_we <= ~{LWE_N,RWE_N};
+	end
+`else
+	wire [19:2] ddr_la = LA[19:2], ddr_ra = RA[19:2];
+	wire [31:0] ddr_data = RAM_DO;
+	wire [1:0] ddr_ras = ~{LRAS0_N,RRAS0_N}, ddr_oe = ~{LOE_N,ROE_N};
+	wire [3:0] ddr_we = ~{LWE_N,RWE_N};
+`endif
+	wire ddr_luse = use_ddr(ddr_la);
+	wire ddr_ruse = use_ddr(ddr_ra);
+
 `ifdef MISTER_CHAMELEON96
 	// Back-pressure only ROM file transfers. The HPS command channel
 	// and CD packets remain available during startup and calibration.
 	assign ioctl_wait = HPS_BUS[35] && (bios_download || kanji_download) &&
 	                    (!dram_online || ioctl_wr || ioctl_wr_delayed || ddr_io_busy);
-	ddram #(.BASE(32'h1F00_0000)) ddram
+	ddram #(.BASE(32'h1F00_0000), .EARLY_BUSY(1'b1)) ddram
 `else
 	ddram ddram
 `endif
@@ -1073,17 +1094,17 @@ module emu
 		.nvram_busy(ddr_nvram_busy),
 		
 		.sclk(SYS_CE_R),
-		.laddr(LA[19:2]),
-		.ldin (RAM_DO[31:16]),
-		.lras (!LRAS0_N),
-		.lwe  (ddr_luse ? ~LWE_N : '0),
-		.lrd  (ddr_luse ? ~LOE_N : 0),
+		.laddr(ddr_la),
+		.ldin (ddr_data[31:16]),
+		.lras (ddr_ras[1]),
+		.lwe  (ddr_luse ? ddr_we[3:2] : '0),
+		.lrd  (ddr_luse ? ddr_oe[1] : 1'b0),
 		.ldout(ddr_do[31:16]),
-		.raddr(RA[19:2]),
-		.rdin (RAM_DO[15:0]),
-		.rras (!RRAS0_N),
-		.rwe  (ddr_ruse ? ~RWE_N : '0),
-		.rrd  (ddr_ruse ? ~ROE_N : 0),
+		.raddr(ddr_ra),
+		.rdin (ddr_data[15:0]),
+		.rras (ddr_ras[0]),
+		.rwe  (ddr_ruse ? ddr_we[1:0] : '0),
+		.rrd  (ddr_ruse ? ddr_oe[0] : 1'b0),
 		.rdout(ddr_do[15:0]),
 		.busy(ddr_busy),
 		

@@ -208,13 +208,13 @@ module ARM6_CORE
 	bit  [31: 0] PSR_RES;
 	bit  [31: 0] SHIFT_RES;
 	bit          SHIFT_C,SHIFT_ZERO;
+	bit [31: 0] SHIFT_A;
+	bit [ 7: 0] SHIFT_SA;
+	bit [ 2: 0] SHIFT_TYPE;
 	bit  [31: 0] MUL_RES;
 	always_comb begin
 		bit [31: 0] MD;
 		bit [31: 0] IMM;
-		bit [31: 0] SHIFT_A;
-		bit [ 7: 0] SHIFT_SA;
-		bit [ 2: 0] SHIFT_TYPE;
 		
 		if (!EX_IC[22]) PSR_RES = CPSR;
 		else
@@ -256,11 +256,25 @@ module ARM6_CORE
 			SHFT_LSL2:  begin SHIFT_SA = 8'd2;                                           SHIFT_TYPE = 3'b000;            SHIFT_ZERO = 0; end
 		endcase
 		
-		{SHIFT_C,SHIFT_RES} = Shifter(SHIFT_A, SHIFT_SA, SHIFT_TYPE, CPSR.C);
-		
 		MUL_RES = BoothMul(RB_RBQ, MUL_SHIFT[1:0], MUL_STEP);
 	end 
 	
+`ifdef MISTER_CHAMELEON96
+	// Both CPU phases are gated by MADAM CE_R. The intervening 50 MHz
+	// edge can capture the decoded operand before the barrel shifter.
+	bit [31:0] shift_data_q;
+	bit [ 7:0] shift_amount_q;
+	bit [ 2:0] shift_type_q;
+	always @(posedge CLK) begin
+		shift_data_q <= SHIFT_A;
+		shift_amount_q <= SHIFT_SA;
+		shift_type_q <= SHIFT_TYPE;
+	end
+	assign {SHIFT_C,SHIFT_RES} = Shifter(shift_data_q, shift_amount_q, shift_type_q, CPSR.C);
+`else
+	assign {SHIFT_C,SHIFT_RES} = Shifter(SHIFT_A, SHIFT_SA, SHIFT_TYPE, CPSR.C);
+`endif
+
 	always @(posedge CLK or negedge RST_N) begin
 		if (!RST_N) begin
 			ALU_A <= '0;
