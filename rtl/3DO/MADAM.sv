@@ -105,11 +105,12 @@ module MADAM
 `ifdef MISTER_CHAMELEON96
 	// Snapshot both operands for the entire six-tick divide, even if the
 	// CPU stages a new numerator while the matrix unit is busy.
-	(* preserve *) bit [63:0] MATH_DIV_NUM;
+	(* preserve, dont_merge, dont_retime *) bit [63:0] MATH_DIV_NUM;
+	(* preserve, dont_merge, dont_retime *) bit [31:0] MATH_DIV_Z, MATH_M;
 `else
 	wire [63:0] MATH_DIV_NUM = MATH_DIV_N;
+	bit [31:0] MATH_DIV_Z, MATH_M;
 `endif
-	bit  [31: 0] MATH_DIV_Z;
 	bit  [63: 0] MATH_DIV_RES;
 	bit          MATH_ON;
 	bit  [ 1: 0] MATH_MCOL,MATH_MROW;
@@ -215,7 +216,7 @@ module MADAM
 	wire REG_MATH_SEL = CPU_REG_SEL && A[15:0] >= 16'h07F0 && A[15:0] <= 16'h07FF;
 	always @(posedge CLK or negedge RST_N) begin
 		bit          MATH_START;
-		bit  [31: 0] MATH_M,MATH_V;
+		bit  [31: 0] MATH_V;
 		bit  [63: 0] MATH_RES;
 		bit          MATH_STEP,MATH_CALC_ROW_START,MATH_CALC_ROW_END;
 		bit  [ 1: 0] MATH_CALC_ROW;

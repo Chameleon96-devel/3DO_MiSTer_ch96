@@ -7,7 +7,7 @@ set_false_path -from [get_clocks {*|pll_psram|altera_pll_i|*|counter[1].output_c
 # The two dedicated divider operands feed only the signed quotient.
 # MADAM snapshots both at MATRIX_WAIT1, then counts DIV_DELAY from 5
 # down through 0 before sampling MATH_M (six CE_R ticks = 12 clocks).
-# Register retiming is disabled so this boundary survives fitting.
+# Only the divider boundary is protected from register retiming.
 set divide_src [get_registers {*|MADAM:madam|MATH_DIV_NUM[*]* *|MADAM:madam|MATH_DIV_Z[*]*}]
 set divide_dst [get_registers {*|MADAM:madam|MATH_M[*]*}]
 set_multicycle_path -from $divide_src -to $divide_dst -setup 12
