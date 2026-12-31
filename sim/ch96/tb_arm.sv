@@ -36,6 +36,8 @@ module tb_arm;
         .SEQ(seq),.nOPC(opc),.nTRANS(trans),.LOCK(lock),.DBE(dbe),.nRES(nres),
         .MCLK_PH1(ph1),.MCLK_PH2(ph2),.GRANT(1'b1),.ACCESS(access),.START(start),
         .WE(bwe),.AG_PBI(pbi),.AG_CTL(ctl),.SLOW_SEL(0),.CLIO_SEL(0),.CLIO_RDY(1),.WAIT(0));
+    always @(posedge clk) if (online && phase2 && cpui.ICYCLE && cpui.SEQ_AG!==seq)
+        $fatal(1,"SEQ changed during PHASE2");
     reg [31:0] a_ff,do_ff;
     reg latch_a;
     always @(posedge clk) begin

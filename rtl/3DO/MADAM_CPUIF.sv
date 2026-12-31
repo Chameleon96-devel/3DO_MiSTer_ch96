@@ -120,7 +120,16 @@ module MADAM_CPUIF
 		end
 	end 
 	assign ACCESS = ~(STRETCH | BREAK | ICYCLE);
-	assign START = (STRETCH | BREAK | (ICYCLE && SEQ)) & PHASE2;
+`ifdef MISTER_CHAMELEON96
+	// ARM6 advances its instruction and address-mode state on MCLK_PH2.
+	// Use the intervening 50 MHz edge to isolate the VRAM row strobe
+	// from the instruction decoder. START uses SEQ only in PHASE2.
+	bit SEQ_AG;
+	always @(posedge CLK) SEQ_AG <= SEQ;
+`else
+	wire SEQ_AG = SEQ;
+`endif
+	assign START = (STRETCH | BREAK | (ICYCLE && SEQ_AG)) & PHASE2;
 	
 	bit         EXEC;
 	always @(posedge CLK or negedge RST_N) begin

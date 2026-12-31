@@ -63,6 +63,18 @@ module P3DO_VRAM #(parameter USE_BRAM = 0) (
 	bit          SOM;			//serial output mode
 	bit          SPLIT;		//serial split transfer mode
 	bit          ISTE;
+
+	// Keep the row strobe and bank comparison on separate paths.
+	// A conflict can pass only for an ordinary on-chip access. Sample
+	// the address and offsets together, so RDY still changes on the
+	// same CLK_MEM edge, before MADAM samples it on CE_F.
+	bit wait_hold, check_bank, ordinary;
+	bit [3:0] bank4, bank2, bank1;
+	wire local_bank = (USE_BRAM && A_FF[17:16] == bank4[3:2]) ||
+	                  (USE_BRAM && A_FF[17:15] == bank2[3:1]) ||
+	                  (A_FF[17:14] == bank1 && A_FF[13:12] != 2'b11) || &A_FF[17:12];
+	assign RDY = !(wait_hold || (check_bank && !(ordinary && local_bank)));
+
 	always @(posedge CLK_MEM or negedge RST_N) begin
 		bit        RAS_N_OLD,CAS_N_OLD,SC_OLD;
 		bit        RDY_OLD;
@@ -71,7 +83,8 @@ module P3DO_VRAM #(parameter USE_BRAM = 0) (
 		
 		if (!RST_N) begin
 			{RT_PEND,MWT_PEND,FW_PEND,FW_PEND2} <= '0;
-			RDY <= 1;
+			wait_hold <= 0;
+			check_bank <= 0;
 			MEM_ROW <= '0;
 			MEM_COL <= '0;
 			RT_REQ <= 0;
@@ -93,9 +106,13 @@ module P3DO_VRAM #(parameter USE_BRAM = 0) (
 			RAS_N_OLD <= RAS_N;
 			CAS_N_OLD <= CAS_N;
 			RDY_OLD <= RDY;
+			wait_hold <= !RDY;
+			check_bank <= 0;
+			ordinary <= OE_N && (|WE_N) && !DSF1;
+			{bank4,bank2,bank1} <= {BRAM4_OFFS,BRAM2_OFFS,BRAM1_OFFS};
 			if ((!RAS_N && RAS_N_OLD) || (RDY && !RDY_OLD)) begin
 				if (RT_EXEC || MWT_EXEC || FW_EXEC) begin
-					if (!OE_N || !WE_N || DSF1 || !(USE_INT_RAM4 || USE_INT_RAM2 || USE_INT_RAM1)) RDY <= 0;
+					check_bank <= 1;
 				end else if (!OE_N && WE_N) begin
 					RT_PEND <= 1;
 				end else if (!OE_N && !WE_N /*&& !DSF1*/) begin
@@ -107,7 +124,7 @@ module P3DO_VRAM #(parameter USE_BRAM = 0) (
 				end
 			end 
 			else if (!RDY && !RT_EXEC && !MWT_EXEC && !FW_EXEC) begin
-				RDY <= 1;
+				wait_hold <= 0;
 			end
 			if (!CAS_N && CAS_N_OLD) begin
 				FW_PEND2 <= 1;
