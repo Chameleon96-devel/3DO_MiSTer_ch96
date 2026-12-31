@@ -22,7 +22,7 @@ module VE
 	
 	input      [ 7: 0] DBG_EXT,
 	input              DBG_BORD_DIS,
-	output     [ 9: 0] DBG_HS_START,DBG_HS_END
+	output reg [ 9: 0] DBG_HS_START,DBG_HS_END
 );
 
 	bit  [ 1: 0] VRST_SYNC;

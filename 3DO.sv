@@ -16,6 +16,9 @@
 
 module emu
 (
+`ifdef MISTER_CHAMELEON96
+`include "template/sys/emu_ports.vh"
+`else
 	//Master input clock
 	input         CLK_50M,
 
@@ -175,6 +178,7 @@ module emu
 	output  [6:0] USER_OUT,
 
 	input         OSD_STATUS
+`endif
 );
 
 	assign ADC_BUS  = 'Z;
@@ -206,7 +210,9 @@ module emu
 		.rst(0),
 		.outclk_0(clk_sys),
 		.outclk_1(clk_mem),
+`ifndef MISTER_CHAMELEON96
 		.outclk_2(),
+`endif
 		.locked(locked)
 	);
 
@@ -346,7 +352,13 @@ module emu
 	wire [24:0] ioctl_addr;
 	wire [15:0] ioctl_data;
 	wire  [7:0] ioctl_index;
+`ifdef MISTER_CHAMELEON96
+	wire        dram_online, dram_busy;
+	wire        ioctl_wait;
+`else
+	wire        dram_online = 1'b1, dram_busy = 1'b0;
 	reg         ioctl_wait = 0;
+`endif
 	
 	reg  [31:0] sd_lba = '0;
 	reg         sd_rd = 0;
@@ -457,7 +469,7 @@ module emu
 		if (reset_cond && !reset_cond_old) reset_delay <= '1;
 		else if (reset_delay) reset_delay <= reset_delay - 13'd1;
 		
-		reset   <= reset_cond | |reset_delay | bios_download | kanji_download;
+		reset   <= !dram_online | (reset & dram_busy) | reset_cond | |reset_delay | bios_download | kanji_download;
 		mem_rst <= reset_cond | |reset_delay;
 	end	
 	
@@ -837,6 +849,43 @@ module emu
 	);
 	
 	
+	wire [31:0] sdr_dout;
+`ifdef MISTER_CHAMELEON96
+	assign SDRAM_DQ = 'Z;
+	assign {SDRAM_CLK,SDRAM_CKE,SDRAM_A,SDRAM_BA} = '0;
+	assign {SDRAM_DQML,SDRAM_DQMH,SDRAM_nCS,SDRAM_nCAS,SDRAM_nRAS,SDRAM_nWE} = '1;
+
+	wire clk_ram, clk_cap, ps_locked, phase_en, updn, phase_done, calibrated;
+	wire [4:0] cntsel;
+	ch96_psram_pll pll_psram (
+		.refclk(CLK_50M), .clk(clk_ram), .locked(ps_locked), .*
+	);
+	assign PSRAM_SCLK = clk_ram;
+	assign PSRAM2_SCLK = clk_ram;
+
+	wire [22:0] ps_addr;
+	wire [3:0] ps_mask;
+	wire [31:0] ps_data, ps_q;
+	wire [1:0] ps_rd, ps_we, ps_ready;
+	ch96_psram phy (
+		.clk(clk_ram), .scanclk(CLK_50M), .pll_locked(ps_locked && locked),
+		.addr1(ps_addr), .addr2(ps_addr), .ds1(ps_mask[3:2]), .ds2(ps_mask[1:0]),
+		.din1(ps_data[31:16]), .din2(ps_data[15:0]), .q1(ps_q[31:16]), .q2(ps_q[15:0]),
+		.rd(ps_rd), .we(ps_we),
+		.ready(ps_ready), .*
+	);
+
+	// MADAM_AG drives LA/RA and the corresponding DRAM selects identically.
+	ch96_dram dram (
+		.clk(clk_sys), .reset(reset), .ce_r(CE_R), .pause(pause),
+		.mode(status[21:20]), .addr(LA[21:2]), .ras2_n(LRAS2_N), .ras3_n(LRAS3_N),
+		.lcode(LCODE), .rcode(RCODE), .be(~{LWE_N,RWE_N}), .din(RAM_DO),
+		.dout(sdr_dout), .busy(dram_busy), .online(dram_online),
+		.clk_ram(clk_ram), .calibrated(calibrated),
+		.ps_addr(ps_addr), .ps_mask(ps_mask), .ps_data(ps_data),
+		.rd(ps_rd), .we(ps_we), .ready(ps_ready), .q(ps_q)
+	);
+`else
 	reg          sdram_init;
 	reg  [ 1: 0] sysmem_mode;
 	always @(posedge clk_mem) begin
@@ -844,7 +893,6 @@ module emu
 		sysmem_mode <= status[21:20];
 	end
 	
-	wire [31:0] sdr_dout;
 	sdram sdram1
 	(
 		.SDRAM_CLK(SDRAM_CLK),
@@ -878,6 +926,7 @@ module emu
 		
 		.rfs(!LRAS0_N || !RRAS0_N )
 	);
+`endif
 	
 
 	bit  [31: 0] VRAM_Q;
@@ -986,7 +1035,15 @@ module emu
 	wire         ddr_luse = ~((`USE_BRAM_BLOCKS_FOR_VRAM && LA[19:2] >= ({BRAM4_OFFS+0,16'h0000}>>2) && LA[19:2] <= ({BRAM4_OFFS+3,16'hFFFF}>>2)) || (`USE_BRAM_BLOCKS_FOR_VRAM && LA[19:2] >= ({BRAM2_OFFS+0,16'h0000}>>2) && LA[19:2] <= ({BRAM2_OFFS+1,16'hFFFF}>>2)) || (LA[19:2] >= ({BRAM1_OFFS+0,16'h0000}>>2) && LA[19:2] <= ({BRAM1_OFFS+0,16'hBFFF}>>2)) || (LA[19:2] >= (20'hFC000>>2)));
 	wire         ddr_ruse = ~((`USE_BRAM_BLOCKS_FOR_VRAM && RA[19:2] >= ({BRAM4_OFFS+0,16'h0000}>>2) && RA[19:2] <= ({BRAM4_OFFS+3,16'hFFFF}>>2)) || (`USE_BRAM_BLOCKS_FOR_VRAM && RA[19:2] >= ({BRAM2_OFFS+0,16'h0000}>>2) && RA[19:2] <= ({BRAM2_OFFS+1,16'hFFFF}>>2)) || (RA[19:2] >= ({BRAM1_OFFS+0,16'h0000}>>2) && RA[19:2] <= ({BRAM1_OFFS+0,16'hBFFF}>>2)) || (RA[19:2] >= (20'hFC000>>2)));
 	
+`ifdef MISTER_CHAMELEON96
+	// Back-pressure only ROM file transfers. The HPS command channel
+	// and CD packets remain available during startup and calibration.
+	assign ioctl_wait = HPS_BUS[35] && (bios_download || kanji_download) &&
+	                    (!dram_online || ioctl_wr || ioctl_wr_delayed || ddr_io_busy);
+	ddram #(.BASE(32'h1F00_0000)) ddram
+`else
 	ddram ddram
+`endif
 	(
 		.*,
 		.clk(clk_mem),
@@ -1044,7 +1101,7 @@ module emu
 		if (reset) begin
 			pause <= 0;
 		end else if (CE_F) begin
-			cond = ddr_io_busy || ddr_busy || !VRAM_LRDY || !VRAM_RRDY || DBG_PAUSE;
+			cond = dram_busy || ddr_io_busy || ddr_busy || !VRAM_LRDY || !VRAM_RRDY || DBG_PAUSE;
 			if (cond && !pause) begin
 				pause <= 1;
 			end

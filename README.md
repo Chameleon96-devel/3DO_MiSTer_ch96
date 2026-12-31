@@ -1,5 +1,6 @@
 # 3DO for MiSTer
 
+For the experimental Chameleon96 build, see [CH96.md](CH96.md).
 ## Status
 
 Current status is WIP/Beta

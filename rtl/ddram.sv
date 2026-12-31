@@ -1,4 +1,4 @@
-module ddram
+module ddram #(parameter [31:0] BASE = 32'h3000_0000)
 (
 	output         DDRAM_CLK,
 	input          DDRAM_BUSY,
@@ -22,22 +22,22 @@ module ddram
 	output         io_busy,
 	
 	input  [14: 1] nvram_addr,
-	output [15: 0] nvram_dout,
+	output reg [15: 0] nvram_dout,
 	input  [15: 0] nvram_din,
 	input          nvram_rd,
 	input          nvram_wr,
-	output         nvram_busy,
+	output reg     nvram_busy,
 
 	input          sclk,
 	input  [19: 2] laddr,
 	input  [15: 0] ldin,
-	output [15: 0] ldout,
+	output reg [15: 0] ldout,
 	input          lras,
 	input  [ 1: 0] lwe,
 	input          lrd,
 	input  [19: 2] raddr,
 	input  [15: 0] rdin,
-	output [15: 0] rdout,
+	output reg [15: 0] rdout,
 	input          rras,
 	input  [ 1: 0] rwe,
 	input          rrd,
@@ -50,11 +50,11 @@ module ddram
 	input          brwr,
 	input          brrd,
 	input          bfw,
-	output [ 9: 2] ba,
+	output reg [ 9: 2] ba,
 	input  [63: 0] bin,
 	output [63: 0] bout,
-	output         blte,
-	output         brte,
+	output reg     blte,
+	output reg     brte,
 	output         bbusy
 );
 
@@ -73,7 +73,7 @@ module ddram
 	reg            write_lbusy = 0,write_rbusy = 0;
 	reg            write_lcache_update,write_rcache_update;
 	reg            io_read_busy = 0;
-	reg            io_write_busy = 0,io_write_pend,io_write_pend2;
+	reg            io_write_busy = 0,io_write_pend = 0,io_write_pend2 = 0;
 	reg            nvram_read_busy = 0;
 	reg            nvram_write_busy = 0;
 
@@ -254,7 +254,8 @@ module ddram
 		end else if (|io_we && !old_io_we) begin
 			io_write_busy <= 1;
 		end
-		if (io_write_busy && !io_write_pend) begin
+		// Do not queue this word again while the Avalon write is pending.
+		if (io_write_busy && !io_write_pend && !io_write_pend2) begin
 			io_write_pend <= 1;
 		end
 		if (io_write_pend && !io_write_pend2) begin
@@ -286,14 +287,19 @@ module ddram
 		vram_fw_bwr <= 0;
 		if (rst && !old_rst) begin
 			state <= 0;
-		end else if (DDRAM_BUSY) begin
+			io_write_pend <= 0;
+			io_write_pend2 <= 0;
+			ram_read <= 0;
+			ram_write <= 0;
+		// Avalon waitrequest stalls commands, not replies to an accepted read.
+		end else if (DDRAM_BUSY && (ram_read || ram_write || !DDRAM_DOUT_READY)) begin
 			case (state)
 				4'd1: if (blte || brte) begin
 					bin_save		<= bin;
 					burst_interrupted <= 1;
 				end
 			endcase
-		end else if (!DDRAM_BUSY) begin
+		end else begin
 			ram_write <= 0;
 			ram_read  <= 0;
 			case (state)
@@ -592,7 +598,8 @@ module ddram
 	assign DDRAM_CLK      = clk;
 	assign DDRAM_BURSTCNT = ram_burst;
 	assign DDRAM_BE       = ram_ba;
-	assign DDRAM_ADDR     = {4'b0011, ram_address[27:3]}; // RAM at 0x30000000
+	// All clients fit in one 8 MiB aligned window. Avalon uses 64-bit addresses.
+	assign DDRAM_ADDR     = {BASE[31:23], ram_address[22:3]};
 	assign DDRAM_RD       = ram_read;
 	assign DDRAM_DIN      = ram_din;
 	assign DDRAM_WE       = ram_write;
