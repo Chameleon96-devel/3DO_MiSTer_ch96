@@ -1032,8 +1032,16 @@ module emu
 	wire         ddr_blte,ddr_brte;
 	wire         ddr_bbusy;
 	
-	wire         ddr_luse = ~((`USE_BRAM_BLOCKS_FOR_VRAM && LA[19:2] >= ({BRAM4_OFFS+0,16'h0000}>>2) && LA[19:2] <= ({BRAM4_OFFS+3,16'hFFFF}>>2)) || (`USE_BRAM_BLOCKS_FOR_VRAM && LA[19:2] >= ({BRAM2_OFFS+0,16'h0000}>>2) && LA[19:2] <= ({BRAM2_OFFS+1,16'hFFFF}>>2)) || (LA[19:2] >= ({BRAM1_OFFS+0,16'h0000}>>2) && LA[19:2] <= ({BRAM1_OFFS+0,16'hBFFF}>>2)) || (LA[19:2] >= (20'hFC000>>2)));
-	wire         ddr_ruse = ~((`USE_BRAM_BLOCKS_FOR_VRAM && RA[19:2] >= ({BRAM4_OFFS+0,16'h0000}>>2) && RA[19:2] <= ({BRAM4_OFFS+3,16'hFFFF}>>2)) || (`USE_BRAM_BLOCKS_FOR_VRAM && RA[19:2] >= ({BRAM2_OFFS+0,16'h0000}>>2) && RA[19:2] <= ({BRAM2_OFFS+1,16'hFFFF}>>2)) || (RA[19:2] >= ({BRAM1_OFFS+0,16'h0000}>>2) && RA[19:2] <= ({BRAM1_OFFS+0,16'hBFFF}>>2)) || (RA[19:2] >= (20'hFC000>>2)));
+	// Every disc layout above places the 256 and 128 KiB blocks on
+	// natural boundaries. Decode their page bits on the 50-to-100 MHz
+	// path. The smaller block is 48 KiB plus the fixed 16 KiB VDL.
+	function automatic use_ddr(input [19:2] a);
+		use_ddr = !((`USE_BRAM_BLOCKS_FOR_VRAM && a[19:18] == BRAM4_OFFS[3:2]) ||
+		            (`USE_BRAM_BLOCKS_FOR_VRAM && a[19:17] == BRAM2_OFFS[3:1]) ||
+		            (a[19:16] == BRAM1_OFFS && a[15:14] != 2'b11) || &a[19:14]);
+	endfunction
+	wire ddr_luse = use_ddr(LA[19:2]);
+	wire ddr_ruse = use_ddr(RA[19:2]);
 	
 `ifdef MISTER_CHAMELEON96
 	// Back-pressure only ROM file transfers. The HPS command channel

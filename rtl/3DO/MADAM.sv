@@ -102,6 +102,13 @@ module MADAM
 	bit  [ 3: 0] MATH_CTRL;
 	bit  [ 5: 0] MATH_MODE;
 	bit  [63: 0] MATH_DIV_N;
+`ifdef MISTER_CHAMELEON96
+	// Snapshot both operands for the entire six-tick divide, even if the
+	// CPU stages a new numerator while the matrix unit is busy.
+	(* preserve *) bit [63:0] MATH_DIV_NUM;
+`else
+	wire [63:0] MATH_DIV_NUM = MATH_DIV_N;
+`endif
 	bit  [31: 0] MATH_DIV_Z;
 	bit  [63: 0] MATH_DIV_RES;
 	bit          MATH_ON;
@@ -305,6 +312,9 @@ module MADAM
 				end
 				
 				MATH_MATRIX_WAIT1: begin
+`ifdef MISTER_CHAMELEON96
+					MATH_DIV_NUM <= MATH_DIV_N;
+`endif
 					MATH_DIV_Z <= MATH_ACC[47:16];
 					DIV_DELAY <= 6'd5;
 					MATH_ST <= MATH_DIV;
@@ -346,7 +356,7 @@ module MADAM
 		end
 	end
 	
-	madam_div div (/*.clock(CLK),*/ .numer(MATH_DIV_N), .denom(MATH_DIV_Z), .quotient(MATH_DIV_RES));
+	madam_div div (/*.clock(CLK),*/ .numer(MATH_DIV_NUM), .denom(MATH_DIV_Z), .quotient(MATH_DIV_RES));
 	
 //	wire         MATH_VECTOR_BANK = 0;//MATH_CTRL[4];
 	
